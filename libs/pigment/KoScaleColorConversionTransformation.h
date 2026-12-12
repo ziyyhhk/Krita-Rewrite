@@ -9,6 +9,19 @@
 
 #include <KoColorConversionTransformation.h>
 #include <KoColorConversionTransformationFactory.h>
+
+#include <cstddef>
+#include <type_traits>
+
+#ifdef KRITA_HAVE_RUST_KERNELS
+// Krita-Rewrite: optional Rust kernels (libs/pigment/rust-kernels).
+// When the macro is not defined these declarations are absent and the
+// original scalar loop below is used unchanged.
+extern "C" {
+void krita_px_f32_to_u8(const float *src, quint8 *dst, std::size_t n);
+void krita_px_f32_to_u16(const float *src, quint16 *dst, std::size_t n);
+}
+#endif
 /**
  * This transformation allows to convert between two color spaces with the same
  * color model but different channel type.
@@ -23,6 +36,25 @@ public:
     virtual void transform(const quint8 *srcU8, quint8 *dstU8, qint32 nPixels) const {
         const typename _src_CSTraits_::channels_type* src = _src_CSTraits_::nativeArray(srcU8);
         typename _dst_CSTraits_::channels_type* dst = _dst_CSTraits_::nativeArray(dstU8);
+#ifdef KRITA_HAVE_RUST_KERNELS
+        if constexpr (std::is_same_v<typename _src_CSTraits_::channels_type, float> &&
+                      std::is_same_v<typename _dst_CSTraits_::channels_type, quint8>) {
+            if (nPixels > 0) {
+                krita_px_f32_to_u8(src, dst,
+                                   static_cast<std::size_t>(_src_CSTraits_::channels_nb) *
+                                       static_cast<std::size_t>(nPixels));
+            }
+            return;
+        } else if constexpr (std::is_same_v<typename _src_CSTraits_::channels_type, float> &&
+                             std::is_same_v<typename _dst_CSTraits_::channels_type, quint16>) {
+            if (nPixels > 0) {
+                krita_px_f32_to_u16(src, dst,
+                                    static_cast<std::size_t>(_src_CSTraits_::channels_nb) *
+                                        static_cast<std::size_t>(nPixels));
+            }
+            return;
+        }
+#endif
         for (quint32 i = 0; i < _src_CSTraits_::channels_nb * nPixels; i++) {
             dst[i] = KoColorSpaceMaths<typename _src_CSTraits_::channels_type, typename _dst_CSTraits_::channels_type>::scaleToA(src[i]);
         }

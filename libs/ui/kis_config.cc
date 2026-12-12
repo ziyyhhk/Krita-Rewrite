@@ -191,7 +191,9 @@ void KisConfig::setUndoEnabled(bool undo) const
 
 int KisConfig::undoStackLimit(bool defaultValue) const
 {
-    return (defaultValue ? 200 : m_cfg.readEntry("undoStackLimit", 200));
+    // Krita-Rewrite low-end: was 200; each step retains a full tile copy per
+    // touched tile, which dominated RAM/swap on large canvases.
+    return (defaultValue ? 30 : m_cfg.readEntry("undoStackLimit", 30));
 }
 
 void KisConfig::setUndoStackLimit(int limit) const
@@ -1083,7 +1085,9 @@ void KisConfig::disableOpenGL() const
 
 int KisConfig::openGLFilteringMode(bool defaultValue) const
 {
-    return (defaultValue ? 3 : m_cfg.readEntry("OpenGLFilterMode", 3));
+    // Krita-Rewrite low-end: 1 = Bilinear (was 3 = HighQuality shader +
+    // per-tile mipmap regeneration, costly on integrated Intel GPUs).
+    return (defaultValue ? 1 : m_cfg.readEntry("OpenGLFilterMode", 1));
 }
 
 void KisConfig::setOpenGLFilteringMode(int filteringMode)
@@ -1103,7 +1107,9 @@ QString KisConfig::widgetStyle(bool defaultValue)
 
 bool KisConfig::useOpenGLTextureBuffer(bool defaultValue) const
 {
-    return (defaultValue ? true : m_cfg.readEntry("useOpenGLTextureBuffer", true));
+    // Krita-Rewrite low-end: PBO staging duplicates the GL texture cache in
+    // system RAM (already force-disabled on ANGLE); off by default here.
+    return (defaultValue ? false : m_cfg.readEntry("useOpenGLTextureBuffer", false));
 }
 
 void KisConfig::setUseOpenGLTextureBuffer(bool useBuffer)
@@ -1224,7 +1230,8 @@ bool KisConfig::forceOpenGLFenceWorkaround(bool defaultValue) const
 
 int KisConfig::numMipmapLevels(bool defaultValue) const
 {
-    return (defaultValue ? 4 : m_cfg.readEntry("numMipmapLevels", 4));
+    // Krita-Rewrite low-end: was 4 (+33% GL RAM, overlap border 16px).
+    return (defaultValue ? 0 : m_cfg.readEntry("numMipmapLevels", 0));
 }
 
 int KisConfig::textureOverlapBorder() const
@@ -1610,7 +1617,7 @@ void KisConfig::setSelectionViewSizeMinimum(qreal outlineSizeMinimum) const
 
 int KisConfig::autoSaveInterval(bool defaultValue)  const
 {
-    int def = 7 * 60;
+    int def = 15 * 60; // Krita-Rewrite low-end: was 7*60, halves idle save spikes
     return (defaultValue ? def : m_cfg.readEntry("AutoSaveInterval", def));
 }
 
@@ -2127,7 +2134,8 @@ void KisConfig::setFavoritePresets(const int value)
 
 bool KisConfig::levelOfDetailEnabled(bool defaultValue) const
 {
-    return (defaultValue ? false : m_cfg.readEntry("levelOfDetailEnabled", false));
+    // Krita-Rewrite low-end: composite at reduced resolution when zoomed out.
+    return (defaultValue ? true : m_cfg.readEntry("levelOfDetailEnabled", true));
 }
 
 void KisConfig::setLevelOfDetailEnabled(bool value)
@@ -2482,7 +2490,9 @@ void KisConfig::setIgnoreHighFunctionKeys(bool value)
 
 bool KisConfig::testingAcceptCompressedTabletEvents(bool defaultValue) const
 {
-    return (defaultValue ? false : m_cfg.readEntry("testingAcceptCompressedTabletEvents", false));
+    // Krita-Rewrite low-end: process compressed tablet packets (~30/s
+    // instead of every raw event) to cut stroke CPU on low-end CPUs.
+    return (defaultValue ? true : m_cfg.readEntry("testingAcceptCompressedTabletEvents", true));
 }
 
 void KisConfig::setTestingAcceptCompressedTabletEvents(bool value)
@@ -2497,7 +2507,8 @@ bool KisConfig::shouldEatDriverShortcuts(bool defaultValue) const
 
 bool KisConfig::testingCompressBrushEvents(bool defaultValue) const
 {
-    return (defaultValue ? false : m_cfg.readEntry("testingCompressBrushEvents", false));
+    // Krita-Rewrite low-end: see testingAcceptCompressedTabletEvents.
+    return (defaultValue ? true : m_cfg.readEntry("testingCompressBrushEvents", true));
 }
 
 void KisConfig::setTestingCompressBrushEvents(bool value)
@@ -2894,7 +2905,9 @@ void KisConfig::setBrushHudSetting(const QString &value) const
 
 bool KisConfig::calculateAnimationCacheInBackground(bool defaultValue) const
 {
-    return defaultValue ? true : m_cfg.readEntry("calculateAnimationCacheInBackground", true);
+    // Krita-Rewrite low-end: background frame rendering saturates a core on
+    // 2-core machines (the main idle-CPU sink for animation documents).
+    return defaultValue ? false : m_cfg.readEntry("calculateAnimationCacheInBackground", false);
 }
 
 void KisConfig::setCalculateAnimationCacheInBackground(bool value)

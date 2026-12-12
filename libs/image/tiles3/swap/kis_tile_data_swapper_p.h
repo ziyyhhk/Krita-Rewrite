@@ -50,7 +50,9 @@ public:
     KisStoreLimits() {
         KisImageConfig config(true);
 
-        m_emergencyThreshold = MiB_TO_METRIC(config.tilesHardLimit());
+        // Krita-Rewrite low-end hard clamp: also bounds migrated configs that
+        // still carry the old 50%-of-RAM value. 1024 MiB ceiling on any machine.
+        m_emergencyThreshold = qMin(MiB_TO_METRIC(config.tilesHardLimit()), MiB_TO_METRIC(1024));
 
         m_hardLimitThreshold = m_emergencyThreshold - (m_emergencyThreshold / 8);
         m_hardLimit = m_hardLimitThreshold - (m_hardLimitThreshold / 8);

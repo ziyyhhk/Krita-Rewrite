@@ -141,7 +141,7 @@ void KisImageConfig::setSchedulerBalancingRatio(qreal value)
 int KisImageConfig::maxSwapSize(bool requestDefault) const
 {
     return !requestDefault ?
-        m_config.readEntry("maxSwapSize", 4096) : 4096; // in MiB
+        m_config.readEntry("maxSwapSize", 1024) : 1024; // in MiB (Krita-Rewrite low-end: was 4096)
 }
 
 void KisImageConfig::setMaxSwapSize(int value)
@@ -151,7 +151,7 @@ void KisImageConfig::setMaxSwapSize(int value)
 
 int KisImageConfig::swapSlabSize() const
 {
-    return m_config.readEntry("swapSlabSize", 64); // in MiB
+    return m_config.readEntry("swapSlabSize", 16); // in MiB (Krita-Rewrite low-end: was 64)
 }
 
 void KisImageConfig::setSwapSlabSize(int value)
@@ -194,8 +194,10 @@ int KisImageConfig::poolLimit() const
 
 qreal KisImageConfig::memoryHardLimitPercent(bool requestDefault) const
 {
+    // Krita-Rewrite low-end: 50% of RAM let the tile store grow to ~4 GiB on an
+    // 8 GiB machine before swapping working tiles. 12% caps it at ~1 GiB.
     return !requestDefault ?
-        m_config.readEntry("memoryHardLimitPercent", 50.) : 50.;
+        m_config.readEntry("memoryHardLimitPercent", 12.) : 12.;
 }
 
 void KisImageConfig::setMemoryHardLimitPercent(qreal value)
@@ -205,8 +207,11 @@ void KisImageConfig::setMemoryHardLimitPercent(qreal value)
 
 qreal KisImageConfig::memorySoftLimitPercent(bool requestDefault) const
 {
+    // Krita-Rewrite low-end: soft limit is a percent of the hard limit, so
+    // raise it to keep the absolute undo-swap threshold near the old ~80 MiB
+    // (8% of a 12% hard limit on 8 GiB) instead of thrashing at ~20 MiB.
     return !requestDefault ?
-        m_config.readEntry("memorySoftLimitPercent", 2.) : 2.;
+        m_config.readEntry("memorySoftLimitPercent", 8.) : 8.;
 }
 
 void KisImageConfig::setMemorySoftLimitPercent(qreal value)
@@ -318,7 +323,7 @@ void KisImageConfig::setSwapDir(const QString &swapDir)
 
 int KisImageConfig::numberOfOnionSkins() const
 {
-    return m_config.readEntry("numberOfOnionSkins", 10);
+    return m_config.readEntry("numberOfOnionSkins", 2); // Krita-Rewrite low-end: was 10
 }
 
 void KisImageConfig::setNumberOfOnionSkins(int value)
@@ -569,12 +574,16 @@ void KisImageConfig::setUseLodForColorizeMask(bool value)
 
 int KisImageConfig::maxNumberOfThreads(bool defaultValue) const
 {
-    return (defaultValue ? QThread::idealThreadCount() : m_config.readEntry("maxNumberOfThreads", QThread::idealThreadCount()));
+    // Krita-Rewrite low-end: idealThreadCount() counts logical/SMT threads
+    // (4 on a 2-core i3-5005U), oversubscribing the physical cores. Default
+    // to physical cores; users can still raise it in settings.
+    const int defaultThreads = qMax(1, QThread::idealThreadCount() / 2);
+    return (defaultValue ? defaultThreads : m_config.readEntry("maxNumberOfThreads", defaultThreads));
 }
 
 void KisImageConfig::setMaxNumberOfThreads(int value)
 {
-    if (value == QThread::idealThreadCount()) {
+    if (value == qMax(1, QThread::idealThreadCount() / 2)) {
         m_config.deleteEntry("maxNumberOfThreads");
     } else {
         m_config.writeEntry("maxNumberOfThreads", value);

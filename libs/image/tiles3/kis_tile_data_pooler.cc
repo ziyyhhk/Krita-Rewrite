@@ -16,7 +16,7 @@
 
 const qint32 KisTileDataPooler::MAX_NUM_CLONES = 16;
 const qint32 KisTileDataPooler::MAX_TIMEOUT = 60000; // 01m00s
-const qint32 KisTileDataPooler::MIN_TIMEOUT = 100; // 00m00.100s
+const qint32 KisTileDataPooler::MIN_TIMEOUT = 1000; // 00m01.000s (Krita-Rewrite low-end: was 100ms, post-stroke full scans)
 const qint32 KisTileDataPooler::TIMEOUT_FACTOR = 2;
 
 //#define DEBUG_POOLER

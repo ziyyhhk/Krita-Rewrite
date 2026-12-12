@@ -118,4 +118,41 @@ set_target_properties(kritapigment PROPERTIES
     VERSION ${GENERIC_KRITA_LIB_VERSION} SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}
 )
 
+# Krita-Rewrite: optional Rust kernels (OFF by default; pure C++ fallback if
+# cargo is missing). See rust-kernels/README.md and KRITA_REWRITE_LOWEND.md.
+option(KRITA_RUST_KERNELS "Build pigment kernels from Rust (requires cargo)" OFF)
+if(KRITA_RUST_KERNELS)
+    find_program(KRITA_CARGO cargo)
+    if(NOT KRITA_CARGO)
+        message(WARNING "KRITA_RUST_KERNELS=ON but cargo not found; falling back to C++ kernels")
+        set(KRITA_RUST_KERNELS OFF)
+    endif()
+endif()
+if(KRITA_RUST_KERNELS)
+    set(KRITA_RUST_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/rust-kernels)
+    if(WIN32)
+        set(KRITA_RUST_TARGET x86_64-pc-windows-gnu)
+        set(KRITA_RUST_TARGET_ARG --target ${KRITA_RUST_TARGET})
+        set(KRITA_RUST_LIB ${KRITA_RUST_SRC_DIR}/target/${KRITA_RUST_TARGET}/release/krita_pigment_kernels.a)
+    else()
+        set(KRITA_RUST_TARGET_ARG "")
+        set(KRITA_RUST_LIB ${KRITA_RUST_SRC_DIR}/target/release/libkrita_pigment_kernels.a)
+    endif()
+    add_custom_command(
+        OUTPUT ${KRITA_RUST_LIB}
+        COMMAND ${KRITA_CARGO} build --release ${KRITA_RUST_TARGET_ARG} --manifest-path ${KRITA_RUST_SRC_DIR}/Cargo.toml
+        DEPENDS ${KRITA_RUST_SRC_DIR}/src/lib.rs ${KRITA_RUST_SRC_DIR}/Cargo.toml
+        COMMENT "Building krita-pigment-kernels (Rust)"
+        VERBATIM)
+    add_custom_target(krita_pigment_kernels_build DEPENDS ${KRITA_RUST_LIB})
+    add_library(krita_pigment_kernels STATIC IMPORTED GLOBAL)
+    set_target_properties(krita_pigment_kernels PROPERTIES IMPORTED_LOCATION ${KRITA_RUST_LIB})
+    add_dependencies(krita_pigment_kernels krita_pigment_kernels_build)
+    if(WIN32)
+        set_property(TARGET krita_pigment_kernels PROPERTY INTERFACE_LINK_LIBRARIES "ws2_32;bcrypt")
+    endif()
+    target_compile_definitions(kritapigment PRIVATE KRITA_HAVE_RUST_KERNELS=1)
+    target_link_libraries(kritapigment PRIVATE krita_pigment_kernels)
+endif()
+
 install(TARGETS kritapigment  ${INSTALL_TARGETS_DEFAULT_ARGS})

@@ -257,6 +257,9 @@ void KisUpdaterContext::unlock()
 void KisUpdaterContext::setThreadsLimit(int value)
 {
     m_threadPool.setMaxThreadCount(value);
+    // Krita-Rewrite low-end: Qt's default 30 s expiry keeps idle workers
+    // resident long after a stroke; 2 s is plenty for stroke bursts.
+    m_threadPool.setExpiryTimeout(2000);
 
     for (int i = 0; i < m_jobs.size(); i++) {
         KIS_SAFE_ASSERT_RECOVER_RETURN(!m_jobs[i]->isRunning());

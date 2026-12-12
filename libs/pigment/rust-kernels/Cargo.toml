@@ -1,0 +1,20 @@
+[package]
+name = "krita-pigment-kernels"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "Optional Rust SIMD-friendly kernels for Krita pigment (built only in CI, OFF by default)"
+license = "LGPL-2.1-or-later"
+
+[lib]
+name = "krita_pigment_kernels"
+crate-type = ["staticlib", "rlib"]
+
+[profile.release]
+panic = "abort"
+lto = "fat"
+codegen-units = 1
+opt-level = 3
+
+[profile.test]
+panic = "unwind"

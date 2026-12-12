@@ -40,14 +40,22 @@ public:
     bool push(int pixelSize, quint8 *&ptr)
     {
         QReadLocker l(&m_cacheLock);
+        // Krita-Rewrite low-end: bound retained freed tile buffers (was
+        // unbounded, so RSS stuck at the historical peak). Returning false
+        // makes the caller free the buffer into the underlying pool.
+        // KisLocklessStack::size() is approximate by design; that is fine here.
+        const qint32 maxRetainedPerPool = 128;
         switch (pixelSize) {
         case 4:
+            if (m_4Pool.size() >= maxRetainedPerPool) return false;
             m_4Pool.push(ptr);
             break;
         case 8:
+            if (m_8Pool.size() >= maxRetainedPerPool) return false;
             m_8Pool.push(ptr);
             break;
         case 16:
+            if (m_16Pool.size() >= maxRetainedPerPool) return false;
             m_16Pool.push(ptr);
             break;
         default:
