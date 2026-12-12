@@ -133,15 +133,19 @@ if(KRITA_RUST_KERNELS)
     if(WIN32)
         set(KRITA_RUST_TARGET x86_64-pc-windows-gnu)
         set(KRITA_RUST_TARGET_ARG --target ${KRITA_RUST_TARGET})
-        set(KRITA_RUST_LIB ${KRITA_RUST_SRC_DIR}/target/${KRITA_RUST_TARGET}/release/krita_pigment_kernels.a)
+        set(KRITA_RUST_LIB_DIR ${KRITA_RUST_SRC_DIR}/target/${KRITA_RUST_TARGET}/release)
     else()
         set(KRITA_RUST_TARGET_ARG "")
-        set(KRITA_RUST_LIB ${KRITA_RUST_SRC_DIR}/target/release/libkrita_pigment_kernels.a)
+        set(KRITA_RUST_LIB_DIR ${KRITA_RUST_SRC_DIR}/target/release)
     endif()
+    # Declared output name is ours; copy-staticlib.cmake copies whichever
+    # filename cargo emitted (lib*.a on GNU targets, *.lib on MSVC).
+    set(KRITA_RUST_LIB ${KRITA_RUST_LIB_DIR}/krita_pigment_kernels.a)
     add_custom_command(
         OUTPUT ${KRITA_RUST_LIB}
         COMMAND ${KRITA_CARGO} build --release ${KRITA_RUST_TARGET_ARG} --manifest-path ${KRITA_RUST_SRC_DIR}/Cargo.toml
-        DEPENDS ${KRITA_RUST_SRC_DIR}/src/lib.rs ${KRITA_RUST_SRC_DIR}/Cargo.toml
+        COMMAND ${CMAKE_COMMAND} -DSRC_DIR=${KRITA_RUST_LIB_DIR} -DDST=${KRITA_RUST_LIB} -P ${KRITA_RUST_SRC_DIR}/copy-staticlib.cmake
+        DEPENDS ${KRITA_RUST_SRC_DIR}/src/lib.rs ${KRITA_RUST_SRC_DIR}/Cargo.toml ${KRITA_RUST_SRC_DIR}/copy-staticlib.cmake
         COMMENT "Building krita-pigment-kernels (Rust)"
         VERBATIM)
     add_custom_target(krita_pigment_kernels_build DEPENDS ${KRITA_RUST_LIB})
