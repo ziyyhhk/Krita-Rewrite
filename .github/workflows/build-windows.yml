@@ -207,8 +207,13 @@ jobs:
           $env:KDECI_EXTRA_CMAKE_ARGS = $extra
           Write-Host "Extra CMake args: $extra"
           $branch = $env:GITHUB_REF_NAME
-          $onlyDeps = if ('${{ steps.mode.outputs.mode }}' -eq 'only-deps') { @('--only-deps') } else { @() }
-          python -u $script --project krita --branch $branch --platform Windows/Qt5/Shared --skip-publishing @onlyDeps 2>&1 | Tee-Object -FilePath build-krita.log
+          # NOTE: do not splat an array into a native command here; pwsh
+          # enumerates a single-element array into characters. Branch explicitly.
+          if ('${{ steps.mode.outputs.mode }}' -eq 'only-deps') {
+            python -u $script --project krita --branch $branch --platform Windows/Qt5/Shared --skip-publishing --only-deps 2>&1 | Tee-Object -FilePath build-krita.log
+          } else {
+            python -u $script --project krita --branch $branch --platform Windows/Qt5/Shared --skip-publishing 2>&1 | Tee-Object -FilePath build-krita.log
+          }
           if ($LASTEXITCODE -ne 0) { throw "run-ci-build.py exited $LASTEXITCODE (see build-krita.log)" }
 
       - name: Package portable zip (full mode only)
