@@ -1,0 +1,242 @@
+# Krita-Rewrite: build the Windows .exe/.zip on GitHub Actions only.
+# Nothing is built on the developer's machine (low-disk constraint).
+#
+# - Push to lowend-optimizations: "only-deps" smoke run (fetches the KDE
+#   prebuilt Qt6/KF6 dependency packages, validates toolchain + caches).
+# - Manual dispatch (Actions tab, on master): mode=full builds Krita and
+#   uploads krita-x64-*.zip (+ optional NSIS setup.exe) as an artifact.
+name: Build Windows (Krita-Rewrite)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "only-deps = smoke test, full = build Krita + package zip"
+        type: choice
+        options: [only-deps, full]
+        default: only-deps
+      build_type:
+        description: "CMake build type"
+        type: choice
+        options: [Release, RelWithDebInfo]
+        default: Release
+      rust_kernels:
+        description: "Build pigment Rust kernels (cargo test + KRITA_RUST_KERNELS=ON)"
+        type: boolean
+        default: true
+      build_installers:
+        description: "Also build NSIS installer .exe (zip is always built in full mode)"
+        type: boolean
+        default: false
+  push:
+    branches: [lowend-optimizations]
+    paths-ignore: ["**.md"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-windows-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build-windows:
+    runs-on: windows-2022
+    timeout-minutes: 360
+    steps:
+      - name: Checkout Krita-Rewrite
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Diagnostics + free runner disk
+        shell: pwsh
+        run: |
+          git config --global core.longpaths true
+          Get-PSDrive C, D -ErrorAction SilentlyContinue | Format-Table -AutoSize
+          (Get-CimInstance Win32_Processor).Name
+          foreach ($t in @('C:\Android', 'C:\Program Files\Android')) {
+            if (Test-Path $t) { Remove-Item -Recurse -Force $t -ErrorAction SilentlyContinue }
+          }
+          Get-PSDrive C | Select-Object @{n='FreeGB';e={[math]::Round($_.Free/1GB,2)}}
+
+      - name: Determine mode
+        id: mode
+        shell: pwsh
+        run: |
+          $m = if ($env:GITHUB_EVENT_NAME -eq 'push') { 'only-deps' } else { '${{ inputs.mode }}' }
+          if (-not $m) { $m = 'only-deps' }
+          "mode=$m" | Out-File -Append $env:GITHUB_OUTPUT
+          $bt = if ($env:GITHUB_EVENT_NAME -eq 'push') { 'Release' } else { '${{ inputs.build_type }}' }
+          if (-not $bt) { $bt = 'Release' }
+          "build_type=$bt" | Out-File -Append $env:GITHUB_OUTPUT
+          $rust = ($env:GITHUB_EVENT_NAME -eq 'push') -or ('${{ inputs.rust_kernels }}' -eq 'true')
+          "rust_kernels=$rust" | Out-File -Append $env:GITHUB_OUTPUT
+          $inst = ('${{ inputs.build_installers }}' -eq 'true')
+          "build_installers=$inst" | Out-File -Append $env:GITHUB_OUTPUT
+          Write-Host "mode=$m build_type=$bt rust=$rust installers=$inst"
+
+      - name: Cache llvm-mingw 20251118 (UCRT, Clang 21)
+        id: llvm-cache
+        uses: actions/cache@v4
+        with:
+          path: .tools/llvm-mingw-20251118-ucrt-x86_64
+          key: llvm-mingw-20251118-ucrt-e1d6a0c1
+
+      - name: Download llvm-mingw (pinned, MD5-verified)
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force .tools | Out-Null
+          $url = 'https://github.com/mstorsjo/llvm-mingw/releases/download/20251118/llvm-mingw-20251118-ucrt-x86_64.zip'
+          Invoke-WebRequest $url -OutFile .tools\llvm-mingw.zip
+          $md5 = (Get-FileHash .tools\llvm-mingw.zip -Algorithm MD5).Hash.ToLower()
+          if ($md5 -ne 'e1d6a0c135733bfabbb466a692f11ee7') { throw "llvm-mingw MD5 mismatch: $md5" }
+          Expand-Archive .tools\llvm-mingw.zip -DestinationPath .tools -Force
+          Remove-Item .tools\llvm-mingw.zip
+
+      - name: Put llvm-mingw clang on PATH
+        shell: pwsh
+        run: |
+          $bin = Join-Path $env:GITHUB_WORKSPACE '.tools\llvm-mingw-20251118-ucrt-x86_64\bin'
+          $mingwBin = Join-Path $env:GITHUB_WORKSPACE '.tools\llvm-mingw-20251118-ucrt-x86_64\x86_64-w64-mingw32\bin'
+          "$bin" | Out-File -Append $env:GITHUB_PATH
+          "$mingwBin" | Out-File -Append $env:GITHUB_PATH
+          $env:PATH = "$bin;$mingwBin;$env:PATH"
+          clang++.exe --version
+          "CC=$bin\clang.exe" | Out-File -Append $env:GITHUB_ENV
+          "CXX=$bin\clang++.exe" | Out-File -Append $env:GITHUB_ENV
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Clone KDE build infra (deps definitions + CI utilities)
+        shell: pwsh
+        run: |
+          git clone --depth 1 -b transition.now/qt6 https://invent.kde.org/packaging/krita-deps-management.git krita-deps-management
+          git clone --depth 1 https://invent.kde.org/packaging/krita-ci-utilities.git krita-ci-utilities-repo
+          Get-ChildItem -Recurse -Filter run-ci-build.py -Path krita-deps-management, krita-ci-utilities-repo -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
+
+      - name: Generate branch-corrected deps file (best effort)
+        shell: pwsh
+        run: |
+          $replace = Get-ChildItem -Recurse -Filter replace-branch-in-seed-file.py -Path krita-deps-management, krita-ci-utilities-repo -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          $gen = Get-ChildItem -Recurse -Filter generate-deps-file.py -Path krita-deps-management, krita-ci-utilities-repo -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          if ($replace -and $gen) {
+            python $replace krita-deps-management/latest/krita-deps.yml -p -o branch-corrected-deps.yml -d transition.now/qt6
+            python $gen -s branch-corrected-deps.yml -o .kde-ci.yml
+          } else {
+            Write-Warning "deps generation scripts not found; using committed .kde-ci.yml as-is"
+          }
+
+      - name: Restore KDE deps package cache
+        uses: actions/cache@v4
+        with:
+          path: _ci-cache
+          key: krita-win-deps-qt6-clang21-${{ hashFiles('.kde-ci.yml') }}
+          restore-keys: krita-win-deps-qt6-clang21-
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: krita-win-ccache-qt6-clang21-${{ github.sha }}
+          restore-keys: krita-win-ccache-qt6-clang21-
+
+      - name: Install ccache (best effort)
+        shell: pwsh
+        run: |
+          try { choco install -y --no-progress ccache } catch { Write-Warning "ccache install failed: $_" }
+          if (Get-Command ccache -ErrorAction SilentlyContinue) { ccache --version } else { Write-Warning "ccache not available; building without launcher" }
+
+      - name: Install Rust + cargo test pigment kernels
+        if: steps.mode.outputs.rust_kernels == 'True'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+            Invoke-WebRequest https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe -OutFile rustup-init.exe
+            .\rustup-init.exe -y --default-toolchain stable --profile minimal
+            Remove-Item rustup-init.exe
+          }
+          $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
+          rustup target add x86_64-pc-windows-gnu
+          cargo test --manifest-path libs/pigment/rust-kernels/Cargo.toml
+
+      - name: Build / fetch deps with KDE run-ci-build.py
+        shell: pwsh
+        env:
+          KDECI_BUILD_TYPE: ${{ steps.mode.outputs.build_type }}
+          KDECI_CACHE_PATH: ${{ github.workspace }}\_ci-cache
+          KDECI_GITLAB_SERVER: https://invent.kde.org/
+          KDECI_PACKAGE_PROJECT: teams/ci-artifacts/krita-windows
+          KDECI_REPO_METADATA_PATH: ${{ github.workspace }}\krita-deps-management\repo-metadata
+          KDECI_COMPRESS_PACKAGES_ON_DOWNLOAD: 'false'
+          KDECI_ONLY_BUILD: 'true'
+          KDECI_ALLOW_PACKAGE_OVERRIDE_BY_CACHE: 'True'
+          KRITACI_PARALLEL_JOBS: '4'
+          PYTHONUTF8: '1'
+          CCACHE_DIR: ${{ github.workspace }}\.ccache
+          CCACHE_MAXSIZE: 5G
+        run: |
+          $script = Get-ChildItem -Recurse -Filter run-ci-build.py -Path krita-deps-management, krita-ci-utilities-repo -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $script) { throw "run-ci-build.py not found in cloned KDE infra" }
+          $extra = '-DHIDE_SAFE_ASSERTS=OFF -DBUILD_TESTING=OFF -DBUILD_WITH_QT6=ON -DALLOW_UNSTABLE=QT6'
+          if (Get-Command ccache -ErrorAction SilentlyContinue) {
+            $extra += ' -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache'
+          }
+          if ($env:GITHUB_EVENT_NAME -eq 'push' -or '${{ steps.mode.outputs.rust_kernels }}' -eq 'True') {
+            $extra += ' -DKRITA_RUST_KERNELS=ON'
+          } else {
+            $extra += ' -DKRITA_RUST_KERNELS=OFF'
+          }
+          $env:KDECI_EXTRA_CMAKE_ARGS = $extra
+          Write-Host "Extra CMake args: $extra"
+          $branch = $env:GITHUB_REF_NAME
+          $onlyDeps = if ('${{ steps.mode.outputs.mode }}' -eq 'only-deps') { @('--only-deps') } else { @() }
+          python -u $script --project krita --branch $branch --platform Windows/Qt5/Shared --skip-publishing @onlyDeps 2>&1 | Tee-Object -FilePath build-krita.log
+          if ($LASTEXITCODE -ne 0) { throw "run-ci-build.py exited $LASTEXITCODE (see build-krita.log)" }
+
+      - name: Package portable zip (full mode only)
+        if: steps.mode.outputs.mode == 'full'
+        shell: pwsh
+        env:
+          KRITACI_SKIP_DEBUG_PACKAGE: 'true'
+          KRITACI_BUILD_INSTALLERS: ${{ steps.mode.outputs.build_installers }}
+        run: |
+          $env:CI_COMMIT_SHORT_SHA = $env:GITHUB_SHA.Substring(0,7)
+          $packager = Get-ChildItem -Recurse -Filter build-windows-package.py -Path build-tools -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $packager) { throw "build-windows-package.py not found under build-tools" }
+          python -u $packager 2>&1 | Tee-Object -FilePath build-package.log
+          if ($LASTEXITCODE -ne 0) { throw "packager exited $LASTEXITCODE" }
+          Get-ChildItem krita-x64-*.zip, *-setup.exe -ErrorAction SilentlyContinue | Format-Table Name, @{n='MB';e={[math]::Round($_.Length/1MB,1)}}
+
+      - name: Upload Krita zip/exe artifact
+        if: steps.mode.outputs.mode == 'full'
+        uses: actions/upload-artifact@v4
+        with:
+          name: krita-windows-${{ github.ref_name }}-${{ github.sha }}
+          path: |
+            krita-x64-*.zip
+            *-setup.exe
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload logs + diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs-${{ github.ref_name }}-${{ github.sha }}
+          path: |
+            build-krita.log
+            build-package.log
+            _build/CMakeCache.txt
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Summary
+        if: always()
+        shell: pwsh
+        run: |
+          Get-PSDrive C | Select-Object @{n='FreeGB_after';e={[math]::Round($_.Free/1GB,2)}}
+          if (Get-Command ccache -ErrorAction SilentlyContinue) { ccache -s }
