@@ -1,0 +1,27 @@
+# Krita-Rewrite low-end preset keys for kritarc (default config group)
+#
+# IMPORTANT: Krita-Rewrite's patched defaults only apply when these keys are
+# ABSENT from your config. If you already ran stock Krita, your kritarc
+# stores the old values (50% memory, 200 undo, ...) and overrides them.
+# Either delete/rename your old kritarc (backup first), or set these keys.
+#
+# kritarc location on Windows: %APPDATA%\krita\kritarc
+# These are top-of-file (default group) keys, before any [Group] header.
+# maxNumberOfThreads=2 suits a 2-physical-core CPU (i3-5005U); raise it on
+# bigger machines.
+
+memoryHardLimitPercent=12
+memorySoftLimitPercent=8
+maxSwapSize=1024
+swapSlabSize=16
+numberOfOnionSkins=2
+maxNumberOfThreads=2
+undoStackLimit=30
+OpenGLFilterMode=1
+numMipmapLevels=0
+useOpenGLTextureBuffer=false
+levelOfDetailEnabled=true
+testingAcceptCompressedTabletEvents=true
+testingCompressBrushEvents=true
+calculateAnimationCacheInBackground=false
+AutoSaveInterval=900

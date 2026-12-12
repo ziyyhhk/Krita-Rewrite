@@ -118,14 +118,27 @@ jobs:
           git clone --depth 1 https://invent.kde.org/packaging/krita-ci-utilities.git krita-ci-utilities-repo
           Get-ChildItem -Recurse -Filter run-ci-build.py -Path krita-deps-management, krita-ci-utilities-repo -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
 
+      - name: Install KDE CI python dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          if (Test-Path krita-deps-management\requirements.txt) {
+            python -m pip install -r krita-deps-management\requirements.txt
+          }
+          python -m pip install pyyaml lxml packaging python-gitlab
+          python -c "import yaml; print('pyyaml OK', yaml.__version__)"
+
       - name: Generate branch-corrected deps file (best effort)
         shell: pwsh
         run: |
           $replace = Get-ChildItem -Recurse -Filter replace-branch-in-seed-file.py -Path krita-deps-management, krita-ci-utilities-repo -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
           $gen = Get-ChildItem -Recurse -Filter generate-deps-file.py -Path krita-deps-management, krita-ci-utilities-repo -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
           if ($replace -and $gen) {
+            if (-not (Test-Path krita-deps-management\latest\krita-deps.yml)) { throw "seed file krita-deps.yml not found" }
             python $replace krita-deps-management/latest/krita-deps.yml -p -o branch-corrected-deps.yml -d transition.now/qt6
+            if ($LASTEXITCODE -ne 0) { throw "replace-branch-in-seed-file.py failed with exit code $LASTEXITCODE" }
             python $gen -s branch-corrected-deps.yml -o .kde-ci.yml
+            if ($LASTEXITCODE -ne 0) { throw "generate-deps-file.py failed with exit code $LASTEXITCODE" }
           } else {
             Write-Warning "deps generation scripts not found; using committed .kde-ci.yml as-is"
           }
@@ -145,6 +158,7 @@ jobs:
           restore-keys: krita-win-ccache-qt6-clang21-
 
       - name: Install ccache (best effort)
+        continue-on-error: true
         shell: pwsh
         run: |
           try { choco install -y --no-progress ccache } catch { Write-Warning "ccache install failed: $_" }
@@ -211,6 +225,29 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "packager exited $LASTEXITCODE" }
           Get-ChildItem krita-x64-*.zip, *-setup.exe -ErrorAction SilentlyContinue | Format-Table Name, @{n='MB';e={[math]::Round($_.Length/1MB,1)}}
 
+      - name: Verify low-end settings in the built source
+        if: steps.mode.outputs.mode == 'full'
+        shell: pwsh
+        run: |
+          $checks = @(
+            @{f='libs/image/kis_image_config.cpp'; p='memoryHardLimitPercent", 12'},
+            @{f='libs/image/kis_image_config.cpp'; p='memorySoftLimitPercent", 8'},
+            @{f='libs/image/kis_image_config.cpp'; p='maxSwapSize", 1024'},
+            @{f='libs/ui/kis_config.cc'; p='undoStackLimit", 30'},
+            @{f='libs/ui/kis_config.cc'; p='OpenGLFilterMode", 1'},
+            @{f='libs/ui/kis_config.cc'; p='numMipmapLevels", 0'},
+            @{f='libs/ui/kis_config.cc'; p='calculateAnimationCacheInBackground", false'}
+          )
+          $lines = @('Krita-Rewrite low-end verification', "commit: $env:GITHUB_SHA", '')
+          $fail = $false
+          foreach ($c in $checks) {
+            $hit = Select-String -Path $c.f -SimpleMatch $c.p -Quiet
+            $lines += "$($c.f) [$($c.p)] => $hit"
+            if (-not $hit) { $fail = $true }
+          }
+          $lines | Tee-Object -FilePath lowend-verification.txt
+          if ($fail) { throw 'low-end setting check failed (see lowend-verification.txt)' }
+
       - name: Upload Krita zip/exe artifact
         if: steps.mode.outputs.mode == 'full'
         uses: actions/upload-artifact@v4
@@ -219,6 +256,7 @@ jobs:
           path: |
             krita-x64-*.zip
             *-setup.exe
+            lowend-verification.txt
           if-no-files-found: error
           retention-days: 14
 
