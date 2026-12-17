@@ -225,6 +225,14 @@ jobs:
           KRITACI_BUILD_INSTALLERS: ${{ steps.mode.outputs.build_installers }}
         run: |
           $env:CI_COMMIT_SHORT_SHA = $env:GITHUB_SHA.Substring(0,7)
+          # build-windows-package.py hardcodes krita-deps-management\ci-utilities;
+          # KDE CI injects it at build time. Provide it from our separate clone.
+          if (-not (Test-Path krita-deps-management\ci-utilities\build-windows-zip-package.py)) {
+            if (-not (Test-Path krita-ci-utilities-repo)) { throw "krita-ci-utilities-repo missing" }
+            New-Item -ItemType Directory -Force krita-deps-management\ci-utilities | Out-Null
+            Copy-Item -Recurse -Force krita-ci-utilities-repo\* krita-deps-management\ci-utilities\
+          }
+          Test-Path krita-deps-management\ci-utilities\build-windows-zip-package.py
           $packager = Get-ChildItem -Recurse -Filter build-windows-package.py -Path build-tools -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
           if (-not $packager) { throw "build-windows-package.py not found under build-tools" }
           python -u $packager 2>&1 | Tee-Object -FilePath build-package.log
