@@ -24,9 +24,10 @@ fn over_pixel(src: &[u8], dst: &mut [u8], mask: Option<u8>, opacity_x255: u8, ch
     };
     for c in 0..3 {
         if channel_mask & (1u8 << c) != 0 {
-            let s = src[c] as u32;
-            let d = dst[c] as u32;
-            dst[c] = ((blend * (s - d) + d * 255 + 127) / 255) as u8;
+            let s = src[c] as i64;
+            let d = dst[c] as i64;
+            let b = blend as i64;
+            dst[c] = ((b * (s - d) + d * 255 + 127) / 255) as u8;
         }
     }
     if channel_mask & 8 != 0 {

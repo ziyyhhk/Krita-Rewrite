@@ -64,11 +64,18 @@ mod tests {
 
     #[test]
     fn sharpness_boundaries() {
+        // softness 0: cut == tolerance, so everything <= tolerance is cleared
         let mut px = [0u8, 0, 0, 200, 0, 0, 0, 100, 0, 0, 0, 10];
         sharpness_threshold_rgba8(&mut px, 128, 0);
         assert_eq!(px[3], 255); // above tolerance -> opaque
         assert_eq!(px[7], 0); // <= (100-0)*128/100 -> transparent
-        assert_eq!(px[11], 10); // soft range kept
+        assert_eq!(px[11], 0);
+        // softness 100: cut == 0, the soft range is kept unchanged
+        let mut px = [0u8, 0, 0, 200, 0, 0, 0, 100, 0, 0, 0, 10];
+        sharpness_threshold_rgba8(&mut px, 128, 100);
+        assert_eq!(px[3], 255);
+        assert_eq!(px[7], 100);
+        assert_eq!(px[11], 10);
     }
 
     #[test]

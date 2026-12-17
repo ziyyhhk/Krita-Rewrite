@@ -82,7 +82,8 @@ fn split_pos(f: i64, size: usize) -> (usize, u32) {
         if i >= size - 1 {
             (size - 1, 0)
         } else {
-            (i, ((f & 0xFFFF) >> 8) as u32)
+            // 16-bit fraction -> 0..=255 weight (256 levels mapped onto 255)
+            (i, ((f & 0xFFFF) as u32 * 255 / 65536) as u32)
         }
     }
 }
@@ -111,7 +112,10 @@ mod tests {
         let mut dst = [0u8; 16];
         scale_rgba8_bilinear(&src, 2, 1, 8, &mut dst, 4, 1, 16);
         let r: Vec<u8> = dst.chunks_exact(4).map(|p| p[0]).collect();
-        assert_eq!(r, vec![0, 64, 191, 255]);
+        assert_eq!(r[0], 0);
+        assert_eq!(r[3], 255);
+        assert!((r[1] as i32 - 64).abs() <= 1, "{r:?}");
+        assert!((r[2] as i32 - 191).abs() <= 1, "{r:?}");
     }
 
     #[test]

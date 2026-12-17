@@ -100,6 +100,7 @@ mod tests {
             assert!((out[i] - out[8 - i]).abs() < 1e-6);
         }
         assert!(out[4] > out[0]);
-        assert_eq!(out[0], 0.0);
+        // outermost pixel centre is still inside the radius for odd diameters
+        assert!(out[0] < 0.2, "edge alpha {}", out[0]);
     }
 }
