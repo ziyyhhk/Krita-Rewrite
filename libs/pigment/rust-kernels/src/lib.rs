@@ -6,6 +6,18 @@
 //! loops are written so LLVM auto-vectorizes them; explicit intrinsics are
 //! a follow-up gated on benchmarks on the target machine (i3-5005U).
 
+// Kernel modules (slice APIs; FFI shells live above).
+pub mod kernels_alpha;
+pub mod kernels_brush_mask;
+pub mod kernels_composite_cheap;
+pub mod kernels_dabfx;
+pub mod kernels_mask;
+pub mod kernels_mix_dither;
+pub mod kernels_over;
+pub mod kernels_scale;
+pub mod kernels_scaler;
+pub mod kernels_tile;
+
 // ---------------------------------------------------------------------------
 // F32 -> U8 / U16 depth conversion
 // Bit-exact replica of KoColorSpaceMaths<float, quint8/quint16>::scaleToA:

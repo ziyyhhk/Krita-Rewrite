@@ -114,7 +114,7 @@ jobs:
       - name: Clone KDE build infra (deps definitions + CI utilities)
         shell: pwsh
         run: |
-          git clone --depth 1 -b transition.now/qt6 https://invent.kde.org/packaging/krita-deps-management.git krita-deps-management
+          git clone --depth 1 --recurse-submodules --shallow-submodules -b transition.now/qt6 https://invent.kde.org/packaging/krita-deps-management.git krita-deps-management
           git clone --depth 1 https://invent.kde.org/packaging/krita-ci-utilities.git krita-ci-utilities-repo
           Get-ChildItem -Recurse -Filter run-ci-build.py -Path krita-deps-management, krita-ci-utilities-repo -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
 
