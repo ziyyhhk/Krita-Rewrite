@@ -104,6 +104,24 @@ KoCachedColorConversionTransformation KoColorConversionCache::cachedConverter(co
         KoColorConversionTransformation* transfo = src->createColorConverter(dst, _renderingIntent, _conversionFlags);
         CachedTransformation* ct = new CachedTransformation(transfo);
         d->cache.insert(key, ct);
+
+        // Krita-Rewrite low-end: bound the global transform cache. It used to
+        // grow unbounded until a colorspace was destroyed, pinning every LCMS
+        // transform for the session. Evict unused entries beyond the cap.
+        constexpr int kMaxCachedTransformations = 32;
+        while (d->cache.size() > kMaxCachedTransformations) {
+            bool evicted = false;
+            for (auto evictIt = d->cache.begin(); evictIt != d->cache.end(); ++evictIt) {
+                if (evictIt.value() != ct && evictIt.value()->isNotInUse()) {
+                    delete evictIt.value();
+                    d->cache.erase(evictIt);
+                    evicted = true;
+                    break;
+                }
+            }
+            if (!evicted) break;
+        }
+
         cachedTransformation = KoCachedColorConversionTransformation(ct);
     }
     d->fastStorage.localData().push(key, *cachedTransformation);

@@ -412,6 +412,12 @@ endif()
 
 target_link_libraries(kritaimage PUBLIC kritamultiarch)
 
+# Krita-Rewrite: optional Rust kernels (defined in libs/pigment/CMakeLists.txt).
+if(KRITA_RUST_KERNELS)
+    target_compile_definitions(kritaimage PRIVATE KRITA_HAVE_RUST_KERNELS=1)
+    target_link_libraries(kritaimage PRIVATE krita_pigment_kernels)
+endif()
+
 if (NOT GSL_FOUND)
   message (WARNING "KRITA WARNING! No GNU Scientific Library was found! Krita's Shaped Gradients might be non-normalized! Please install GSL library.")
 else ()

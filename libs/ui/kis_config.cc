@@ -171,7 +171,10 @@ bool KisConfig::disableTouchOnCanvas() const
 
 bool KisConfig::useProjections(bool defaultValue) const
 {
-    return (defaultValue ? true : m_cfg.readEntry("useProjections", true));
+    // Krita-Rewrite low-end: cached projections cost a full layer copy per
+    // paint device (~35 MB U8 to ~139 MB F32 each). Off by default; users
+    // can re-enable it in settings if they need faster layer effects.
+    return (defaultValue ? false : m_cfg.readEntry("useProjections", false));
 }
 
 void KisConfig::setUseProjections(bool useProj) const
@@ -703,7 +706,10 @@ void KisConfig::setMDIBackgroundImage(const QString &filename) const
 
 bool KisConfig::enableCanvasSurfaceColorSpaceManagement(bool defaultValue) const
 {
-    return (defaultValue ? true : m_cfg.readEntry("enableCanvasSurfaceColorSpaceManagement",true));
+    // Krita-Rewrite low-end: surface color management forces a native surface
+    // and can select 10/16-bit HDR surfaces, doubling canvas texture memory on
+    // integrated GPUs. sRGB 8-bit painting is unaffected by turning it off.
+    return (defaultValue ? false : m_cfg.readEntry("enableCanvasSurfaceColorSpaceManagement", false));
 }
 
 void KisConfig::setEnableCanvasSurfaceColorSpaceManagement(bool value)

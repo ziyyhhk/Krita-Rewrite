@@ -15,6 +15,11 @@
 
 #include "kis_brush_mask_scalar_applicator.h"
 
+#ifdef KRITA_HAVE_RUST_KERNELS
+// Krita-Rewrite: optional Rust kernel (libs/pigment/rust-kernels/src/kernels_mask.rs).
+extern "C" void krita_px_apply_inverse_alpha_f32_rgba8(quint8 *pixels, const float *alpha, size_t n_pixels);
+#endif
+
 template<class V>
 struct FastRowProcessor {
     FastRowProcessor(V *maskGenerator)
@@ -130,7 +135,14 @@ void KisBrushMaskVectorApplicator<MaskGenerator, impl>::processVector(const QRec
             m_d->colorSpace->fillInverseAlphaNormedFloatMaskWithColor(dabPointer, buffer, m_d->color, width);
             dabPointer += width * m_d->pixelSize;
         } else {
-            m_d->colorSpace->applyInverseNormedFloatMask(dabPointer, buffer, width);
+#ifdef KRITA_HAVE_RUST_KERNELS
+            if (m_d->pixelSize == 4) {
+                krita_px_apply_inverse_alpha_f32_rgba8(dabPointer, buffer, width);
+            } else
+#endif
+            {
+                m_d->colorSpace->applyInverseNormedFloatMask(dabPointer, buffer, width);
+            }
             dabPointer += width * m_d->pixelSize;
         } // endfor x
         dabPointer += offset;
